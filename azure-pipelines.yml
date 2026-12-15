@@ -1,0 +1,155 @@
+﻿trigger:
+  branches:
+    include:
+      - main
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: "ubuntu-latest"
+
+variables:
+  dotNetVersion: "8.0.x"
+  buildConfiguration: "Release"
+  solutionPath: "eShopOnWeb.sln"
+  webProject: "src/Web/Web.csproj"
+  unitTests: "tests/UnitTests/UnitTests.csproj"
+  publishDir: "$(Build.ArtifactStagingDirectory)/web-publish"
+  artifactName: "eshop-web-release"
+
+stages:
+  - stage: Build
+    displayName: "Stage 1 - Build"
+    jobs:
+      - job: BuildSolution
+        displayName: "Restore & Build Solution"
+        steps:
+          - task: UseDotNet@2
+            displayName: "Install .NET SDK"
+            inputs:
+              packageType: "sdk"
+              version: "$(dotNetVersion)"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Restore NuGet packages"
+            inputs:
+              command: "restore"
+              projects: "$(solutionPath)"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Build solution in Release"
+            inputs:
+              command: "build"
+              projects: "$(solutionPath)"
+              arguments: "--configuration $(buildConfiguration) --no-restore"
+
+  - stage: Test
+    displayName: "Stage 2 - Unit Tests"
+    dependsOn: Build
+    jobs:
+      - job: RunUnitTests
+        displayName: "Run UnitTests Without Rebuilding"
+        steps:
+          - task: UseDotNet@2
+            displayName: "Install .NET SDK"
+            inputs:
+              packageType: "sdk"
+              version: "$(dotNetVersion)"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Restore test project"
+            inputs:
+              command: "restore"
+              projects: "$(unitTests)"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Build test project"
+            inputs:
+              command: "build"
+              projects: "$(unitTests)"
+              arguments: "--configuration $(buildConfiguration) --no-restore"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Execute unit tests"
+            inputs:
+              command: "test"
+              projects: "$(unitTests)"
+              arguments: "--configuration $(buildConfiguration) --no-build --verbosity normal"
+
+  - stage: Publish
+    displayName: "Stage 3 - Publish Artifact"
+    dependsOn: Test
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - job: PublishWeb
+        displayName: "Publish Web Project & Artifact"
+        steps:
+          - task: UseDotNet@2
+            displayName: "Install .NET SDK"
+            inputs:
+              packageType: "sdk"
+              version: "$(dotNetVersion)"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Publish Web project"
+            inputs:
+              command: "publish"
+              projects: "$(webProject)"
+              arguments: "--configuration $(buildConfiguration) --output $(publishDir)"
+              zipAfterPublish: false
+
+          - task: PublishPipelineArtifact@1
+            displayName: "Publish pipeline artifact"
+            inputs:
+              targetPath: "$(publishDir)"
+              artifact: "$(artifactName)"
+              publishLocation: "pipeline"
+
+  - stage: Deploy_Staging
+    displayName: "Stage 4A - Deploy Staging"
+    dependsOn: Publish
+    condition: succeeded()
+    jobs:
+      - deployment: DeployToStaging
+        displayName: "Deploy to Staging Environment"
+        environment: "staging"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: DownloadPipelineArtifact@2
+                  displayName: "Download pipeline artifact"
+                  inputs:
+                    artifact: "$(artifactName)"
+                    path: "$(Pipeline.Workspace)/staging-drop"
+
+                - script: |
+                    ls -la "$(Pipeline.Workspace)/staging-drop"
+                    echo "Deploying eShopOnWeb to STAGING..."
+                  displayName: "Deploy artifact to staging"
+
+  - stage: Deploy_Production
+    displayName: "Stage 4B - Deploy Production"
+    dependsOn: Deploy_Staging
+    condition: succeeded()
+    jobs:
+      - deployment: DeployToProduction
+        displayName: "Deploy to Production Environment"
+        environment: "production"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: DownloadPipelineArtifact@2
+                  displayName: "Download pipeline artifact"
+                  inputs:
+                    artifact: "$(artifactName)"
+                    path: "$(Pipeline.Workspace)/prod-drop"
+
+                - script: |
+                    ls -la "$(Pipeline.Workspace)/prod-drop"
+                    echo "Deploying eShopOnWeb to PRODUCTION..."
+                  displayName: "Deploy artifact to production"
