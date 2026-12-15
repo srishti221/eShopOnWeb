@@ -1,0 +1,113 @@
+﻿name: eShopOnWeb Multi-Stage Pipeline
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+env:
+  DOTNET_VERSION: "8.0.x"
+  SOLUTION_PATH: "eShopOnWeb.sln"
+  WEB_PROJECT: "src/Web/Web.csproj"
+  UNIT_TESTS: "tests/UnitTests/UnitTests.csproj"
+  PUBLISH_DIR: "./artifacts/web-publish"
+  ARTIFACT_NAME: "eshop-web-release"
+
+jobs:
+  build:
+    name: Stage 1 - Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore NuGet dependencies
+        run: dotnet restore ${{ env.SOLUTION_PATH }}
+
+      - name: Compile solution in Release mode
+        run: dotnet build ${{ env.SOLUTION_PATH }} --configuration Release --no-restore
+
+  test:
+    name: Stage 2 - Test
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore test dependencies
+        run: dotnet restore ${{ env.UNIT_TESTS }}
+
+      - name: Build test project without restoring
+        run: dotnet build ${{ env.UNIT_TESTS }} --configuration Release --no-restore
+
+      - name: Run unit tests without rebuilding
+        run: dotnet test ${{ env.UNIT_TESTS }} --configuration Release --no-build --verbosity normal
+
+  publish:
+    name: Stage 3 - Publish
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Publish Web project in Release mode
+        run: dotnet publish ${{ env.WEB_PROJECT }} --configuration Release --output ${{ env.PUBLISH_DIR }}
+
+      - name: Upload deployable Web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ${{ env.PUBLISH_DIR }}
+
+  deploy-staging:
+    name: Stage 4A - Deploy Staging
+    needs: publish
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Download published Web artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ./staging-drop
+
+      - name: Verify artifact contents and deploy to Staging
+        run: |
+          ls -la ./staging-drop
+          echo "Promoting artifact ${{ env.ARTIFACT_NAME }} to STAGING..."
+
+  deploy-production:
+    name: Stage 4B - Deploy Production
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Download verified Web artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ./prod-drop
+
+      - name: Verify artifact contents and deploy to Production
+        run: |
+          ls -la ./prod-drop
+          echo "Promoting artifact ${{ env.ARTIFACT_NAME }} to PRODUCTION..."
