@@ -12,7 +12,7 @@ pool:
   vmImage: "ubuntu-latest"
 
 variables:
-  dotNetVersion: "8.0.x"
+  dotNetVersion: "10.0.x"
   buildConfiguration: "Release"
   solutionPath: "eShopOnWeb.sln"
   webProject: "src/Web/Web.csproj"
