@@ -3,193 +3,147 @@ trigger:
     include:
       - main
 
-pr:
-  branches:
-    include:
-      - main
-
 pool:
-  vmImage: "ubuntu-latest"
+  vmImage: 'ubuntu-latest'
 
 variables:
-  dotNetSdkVersion: "10.0.x"
-  testDotNetSdkVersion: "8.0.x"
-  runtimeIdentifier: "linux-x64"
-  buildConfiguration: "Release"
-  solutionPath: "eShopOnWeb.sln"
-  webProject: "src/Web/Web.csproj"
-  unitTests: "tests/UnitTests/UnitTests.csproj"
-  publishDir: "$(Build.ArtifactStagingDirectory)/web-publish"
-  artifactName: "eshop-web-release"
-  devServiceConnection: "sc-dev"
-  devWebAppName: "eshop-dev"
-  stagingServiceConnection: "sc-staging"
-  stagingWebAppName: "eshop-staging"
-  prodServiceConnection: "sc-prod"
-  prodWebAppName: "eshop-prod"
+  dotNetVersion: '10.0.x'
+  buildConfiguration: 'Release'
+  solutionPath: 'eShopOnWeb.sln'
+  webProject: 'src/Web/Web.csproj'
+  unitTests: 'tests/UnitTests/UnitTests.csproj'
+  publishDir: '$(Build.ArtifactStagingDirectory)/web-publish'
+  artifactName: 'eshop-web-release'
+  devServiceConnection: 'sc-dev'
+  devWebAppName: 'eshop-dev'
+  stagingServiceConnection: 'sc-staging'
+  stagingWebAppName: 'eshop-staging'
+  prodServiceConnection: 'sc-prod'
+  prodWebAppName: 'eshop-prod'
+  resourceGroup: 'devops-training-rg'
 
 stages:
+  # ---------- BUILD ----------
   - stage: Build
-    displayName: "Stage 1 - Build"
+    displayName: 'Build, test and scan'
     jobs:
-      - job: BuildSolution
-        displayName: "Restore & Build Solution"
+      - job: Build
         steps:
           - task: UseDotNet@2
-            displayName: "Install .NET 10 SDK"
+            displayName: 'Use .NET 8 SDK for unit tests'
             inputs:
-              packageType: "sdk"
-              version: "$(dotNetVersion)"
-
+              packageType: 'sdk'
+              version: '8.0.x'
+          - task: UseDotNet@2
+            displayName: 'Use .NET 10 SDK'
+            inputs:
+              packageType: 'sdk'
+              version: '$(dotNetVersion)'
           - task: DotNetCoreCLI@2
-            displayName: "Restore NuGet packages"
+            displayName: 'Restore'
             inputs:
-              command: "restore"
-              projects: "$(solutionPath)"
-
+              command: 'restore'
+              projects: '$(solutionPath)'
           - task: DotNetCoreCLI@2
-            displayName: "Build solution in Release"
+            displayName: 'Build'
             inputs:
-              command: "build"
-              projects: "$(solutionPath)"
-              arguments: "--configuration $(buildConfiguration) --no-restore"
+              command: 'build'
+              projects: '$(solutionPath)'
+              arguments: '--configuration $(buildConfiguration) --no-restore'
+          - task: DotNetCoreCLI@2
+            displayName: 'Unit tests'
+            inputs:
+              command: 'test'
+              projects: '$(unitTests)'
+              arguments: '--configuration $(buildConfiguration) --framework net8.0 --no-build --verbosity normal'
+          - task: MicrosoftSecurityDevOps@1
+            displayName: 'Security scan'
+            continueOnError: true
+          - task: DotNetCoreCLI@2
+            displayName: 'Publish web app'
+            inputs:
+              command: 'publish'
+              publishWebProjects: false
+              projects: '$(webProject)'
+              arguments: '--configuration $(buildConfiguration) --output $(publishDir)'
+              zipAfterPublish: true
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish artifact'
+            inputs:
+              targetPath: '$(publishDir)'
+              artifact: '$(artifactName)'
 
-  - stage: Test
-    displayName: "Stage 2 - Unit Tests"
+  # ---------- DEV (no approval) ----------
+  - stage: DeployDev
+    displayName: 'Deploy to Dev'
     dependsOn: Build
     jobs:
-      - job: RunUnitTests
-        displayName: "Run UnitTests Without Rebuilding"
-        steps:
-          - task: UseDotNet@2
-            displayName: "Install .NET 8 SDK for net8.0 Tests"
-            inputs:
-              packageType: "sdk"
-              version: "$(testDotNetSdkVersion)"
-
-          - task: DotNetCoreCLI@2
-            displayName: "Restore test project"
-            inputs:
-              command: "restore"
-              projects: "$(unitTests)"
-
-          - task: DotNetCoreCLI@2
-            displayName: "Build test project"
-            inputs:
-              command: "build"
-              projects: "$(unitTests)"
-              arguments: "--configuration $(buildConfiguration) --framework net8.0 --no-restore"
-
-          - task: DotNetCoreCLI@2
-            displayName: "Execute unit tests"
-            inputs:
-              command: "test"
-              projects: "$(unitTests)"
-              arguments: "--configuration $(buildConfiguration) --framework net8.0 --no-build --verbosity normal"
-
-  - stage: Publish
-    displayName: "Stage 3 - Publish Artifact"
-    dependsOn: Test
-    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
-    jobs:
-      - job: PublishWeb
-        displayName: "Publish Self-Contained Web Project"
-        steps:
-          - task: UseDotNet@2
-            displayName: "Install .NET 10 SDK"
-            inputs:
-              packageType: "sdk"
-              version: "$(dotNetSdkVersion)"
-
-          - task: DotNetCoreCLI@2
-            displayName: "Publish Web project (self-contained linux-x64)"
-            inputs:
-              command: "publish"
-              projects: "$(webProject)"
-              arguments: "--configuration $(buildConfiguration) --runtime $(runtimeIdentifier) --self-contained true --output $(publishDir)"
-              zipAfterPublish: false
-
-          - task: PublishPipelineArtifact@1
-            displayName: "Publish pipeline artifact"
-            inputs:
-              targetPath: "$(publishDir)"
-              artifact: "$(artifactName)"
-              publishLocation: "pipeline"
-
-  - stage: Deploy_Dev
-    displayName: "Stage 4A - Deploy Dev"
-    dependsOn: Publish
-    condition: succeeded()
-    jobs:
-      - deployment: DeployToDev
-        displayName: "Deploy to Dev Environment"
-        environment: "dev"
+      - deployment: Deploy
+        environment: 'dev'
         strategy:
           runOnce:
             deploy:
               steps:
                 - task: DownloadPipelineArtifact@2
-                  displayName: "Download pipeline artifact"
+                  displayName: 'Download pipeline artifact'
                   inputs:
-                    artifact: "$(artifactName)"
-                    path: "$(Pipeline.Workspace)/dev-drop"
-
+                    artifact: '$(artifactName)'
+                    path: '$(Pipeline.Workspace)/dev-drop'
                 - task: AzureWebApp@1
-                  displayName: "Deploy Web App to Dev"
+                  displayName: 'Deploy to Web App'
                   inputs:
-                    azureSubscription: "$(devServiceConnection)"
-                    appType: "webAppLinux"
-                    appName: "$(devWebAppName)"
-                    package: "$(Pipeline.Workspace)/dev-drop"
+                    azureSubscription: '$(devServiceConnection)'
+                    appType: 'webAppLinux'
+                    appName: '$(devWebAppName)'
+                    runtimeStack: 'DOTNETCORE|10.0'
+                    package: '$(Pipeline.Workspace)/dev-drop/*.zip'
 
-  - stage: Deploy_Staging
-    displayName: "Stage 4B - Deploy Staging"
-    dependsOn: Deploy_Dev
-    condition: succeeded()
+  # ---------- STAGING (approval on the 'staging' environment) ----------
+  - stage: DeployStaging
+    displayName: 'Deploy to Staging'
+    dependsOn: DeployDev
     jobs:
-      - deployment: DeployToStaging
-        displayName: "Deploy to Staging Environment"
-        environment: "staging"
+      - deployment: Deploy
+        environment: 'staging'
         strategy:
           runOnce:
             deploy:
               steps:
                 - task: DownloadPipelineArtifact@2
-                  displayName: "Download pipeline artifact"
+                  displayName: 'Download pipeline artifact'
                   inputs:
-                    artifact: "$(artifactName)"
-                    path: "$(Pipeline.Workspace)/staging-drop"
-
+                    artifact: '$(artifactName)'
+                    path: '$(Pipeline.Workspace)/staging-drop'
                 - task: AzureWebApp@1
-                  displayName: "Deploy Web App to Staging"
+                  displayName: 'Deploy to Web App'
                   inputs:
-                    azureSubscription: "$(stagingServiceConnection)"
-                    appType: "webAppLinux"
-                    appName: "$(stagingWebAppName)"
-                    package: "$(Pipeline.Workspace)/staging-drop"
+                    azureSubscription: '$(stagingServiceConnection)'
+                    appType: 'webAppLinux'
+                    appName: '$(stagingWebAppName)'
+                    runtimeStack: 'DOTNETCORE|10.0'
+                    package: '$(Pipeline.Workspace)/staging-drop/*.zip'
 
-  - stage: Deploy_Production
-    displayName: "Stage 4C - Deploy Production"
-    dependsOn: Deploy_Staging
-    condition: succeeded()
+  # ---------- PROD (approval on the 'production' environment) ----------
+  - stage: DeployProd
+    displayName: 'Deploy to Prod'
+    dependsOn: DeployStaging
     jobs:
-      - deployment: DeployToProduction
-        displayName: "Deploy to Production Environment"
-        environment: "production"
+      - deployment: Deploy
+        environment: 'production'
         strategy:
           runOnce:
             deploy:
               steps:
                 - task: DownloadPipelineArtifact@2
-                  displayName: "Download pipeline artifact"
+                  displayName: 'Download pipeline artifact'
                   inputs:
-                    artifact: "$(artifactName)"
-                    path: "$(Pipeline.Workspace)/prod-drop"
-
+                    artifact: '$(artifactName)'
+                    path: '$(Pipeline.Workspace)/prod-drop'
                 - task: AzureWebApp@1
-                  displayName: "Deploy Web App to Production"
+                  displayName: 'Deploy to Web App'
                   inputs:
-                    azureSubscription: "$(prodServiceConnection)"
-                    appType: "webAppLinux"
-                    appName: "$(prodWebAppName)"
-                    package: "$(Pipeline.Workspace)/prod-drop"
+                    azureSubscription: '$(prodServiceConnection)'
+                    appType: 'webAppLinux'
+                    appName: '$(prodWebAppName)'
+                    runtimeStack: 'DOTNETCORE|10.0'
+                    package: '$(Pipeline.Workspace)/prod-drop/*.zip'
