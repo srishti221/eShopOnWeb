@@ -19,6 +19,12 @@ variables:
   unitTests: "tests/UnitTests/UnitTests.csproj"
   publishDir: "$(Build.ArtifactStagingDirectory)/web-publish"
   artifactName: "eshop-web-release"
+  devServiceConnection: "sc-dev"
+  devWebAppName: "eshop-dev"
+  stagingServiceConnection: "sc-staging"
+  stagingWebAppName: "eshop-staging"
+  prodServiceConnection: "sc-prod"
+  prodWebAppName: "eshop-prod"
 
 stages:
   - stage: Build
@@ -108,9 +114,35 @@ stages:
               artifact: "$(artifactName)"
               publishLocation: "pipeline"
 
-  - stage: Deploy_Staging
-    displayName: "Stage 4A - Deploy Staging"
+  - stage: Deploy_Dev
+    displayName: "Stage 4A - Deploy Dev"
     dependsOn: Publish
+    condition: succeeded()
+    jobs:
+      - deployment: DeployToDev
+        displayName: "Deploy to Dev Environment"
+        environment: "dev"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: DownloadPipelineArtifact@2
+                  displayName: "Download pipeline artifact"
+                  inputs:
+                    artifact: "$(artifactName)"
+                    path: "$(Pipeline.Workspace)/dev-drop"
+
+                - task: AzureWebApp@1
+                  displayName: "Deploy Web App to Dev"
+                  inputs:
+                    azureSubscription: "sc-dev"
+                    appType: "webAppLinux"
+                    appName: "eshop-dev"
+                    package: "$(Pipeline.Workspace)/dev-drop"
+
+  - stage: Deploy_Staging
+    displayName: "Stage 4B - Deploy Staging"
+    dependsOn: Deploy_Dev
     condition: succeeded()
     jobs:
       - deployment: DeployToStaging
@@ -126,13 +158,16 @@ stages:
                     artifact: "$(artifactName)"
                     path: "$(Pipeline.Workspace)/staging-drop"
 
-                - script: |
-                    ls -la "$(Pipeline.Workspace)/staging-drop"
-                    echo "Deploying eShopOnWeb to STAGING..."
-                  displayName: "Deploy artifact to staging"
+                - task: AzureWebApp@1
+                  displayName: "Deploy Web App to Staging"
+                  inputs:
+                    azureSubscription: "sc-staging"
+                    appType: "webAppLinux"
+                    appName: "eshop-staging"
+                    package: "$(Pipeline.Workspace)/staging-drop"
 
   - stage: Deploy_Production
-    displayName: "Stage 4B - Deploy Production"
+    displayName: "Stage 4C - Deploy Production"
     dependsOn: Deploy_Staging
     condition: succeeded()
     jobs:
@@ -149,7 +184,10 @@ stages:
                     artifact: "$(artifactName)"
                     path: "$(Pipeline.Workspace)/prod-drop"
 
-                - script: |
-                    ls -la "$(Pipeline.Workspace)/prod-drop"
-                    echo "Deploying eShopOnWeb to PRODUCTION..."
-                  displayName: "Deploy artifact to production"
+                - task: AzureWebApp@1
+                  displayName: "Deploy Web App to Production"
+                  inputs:
+                    azureSubscription: "sc-prod"
+                    appType: "webAppLinux"
+                    appName: "eshop-prod"
+                    package: "$(Pipeline.Workspace)/prod-drop"
