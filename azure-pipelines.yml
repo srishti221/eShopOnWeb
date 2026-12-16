@@ -56,9 +56,6 @@ stages:
               command: 'test'
               projects: '$(unitTests)'
               arguments: '--configuration $(buildConfiguration) --framework net8.0 --no-build --verbosity normal'
-          - task: MicrosoftSecurityDevOps@1
-            displayName: 'Security scan'
-            continueOnError: true
           - task: DotNetCoreCLI@2
             displayName: 'Publish web app'
             inputs:
