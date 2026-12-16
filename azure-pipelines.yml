@@ -12,7 +12,9 @@ pool:
   vmImage: "ubuntu-latest"
 
 variables:
-  dotNetVersion: "10.0.x"
+  dotNetSdkVersion: "10.0.x"
+  testDotNetSdkVersion: "8.0.x"
+  runtimeIdentifier: "linux-x64"
   buildConfiguration: "Release"
   solutionPath: "eShopOnWeb.sln"
   webProject: "src/Web/Web.csproj"
@@ -37,7 +39,7 @@ stages:
             displayName: "Install .NET 10 SDK"
             inputs:
               packageType: "sdk"
-              version: "$(dotNetVersion)"
+              version: "$(dotNetSdkVersion)"
 
           - task: DotNetCoreCLI@2
             displayName: "Restore NuGet packages"
@@ -52,7 +54,7 @@ stages:
               projects: "$(solutionPath)"
               arguments: "--configuration $(buildConfiguration) --no-restore"
 
-    - stage: Test
+  - stage: Test
     displayName: "Stage 2 - Unit Tests"
     dependsOn: Build
     jobs:
@@ -60,10 +62,10 @@ stages:
         displayName: "Run UnitTests Without Rebuilding"
         steps:
           - task: UseDotNet@2
-            displayName: "Install .NET 8 SDK"
+            displayName: "Install .NET 8 SDK for net8.0 Tests"
             inputs:
               packageType: "sdk"
-              version: "8.0.x"
+              version: "$(testDotNetSdkVersion)"
 
           - task: DotNetCoreCLI@2
             displayName: "Restore test project"
@@ -91,20 +93,20 @@ stages:
     condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
     jobs:
       - job: PublishWeb
-        displayName: "Publish Web Project & Artifact"
+        displayName: "Publish Self-Contained Web Project"
         steps:
           - task: UseDotNet@2
             displayName: "Install .NET 10 SDK"
             inputs:
               packageType: "sdk"
-              version: "$(dotNetVersion)"
+              version: "$(dotNetSdkVersion)"
 
           - task: DotNetCoreCLI@2
-            displayName: "Publish Web project"
+            displayName: "Publish Web project (self-contained linux-x64)"
             inputs:
               command: "publish"
               projects: "$(webProject)"
-              arguments: "--configuration $(buildConfiguration) --output $(publishDir)"
+              arguments: "--configuration $(buildConfiguration) --runtime $(runtimeIdentifier) --self-contained true --output $(publishDir)"
               zipAfterPublish: false
 
           - task: PublishPipelineArtifact@1
