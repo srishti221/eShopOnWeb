@@ -52,7 +52,7 @@ stages:
               projects: "$(solutionPath)"
               arguments: "--configuration $(buildConfiguration) --no-restore"
 
-  - stage: Test
+    - stage: Test
     displayName: "Stage 2 - Unit Tests"
     dependsOn: Build
     jobs:
@@ -60,10 +60,10 @@ stages:
         displayName: "Run UnitTests Without Rebuilding"
         steps:
           - task: UseDotNet@2
-            displayName: "Install .NET 10 SDK"
+            displayName: "Install .NET 8 SDK"
             inputs:
               packageType: "sdk"
-              version: "$(dotNetVersion)"
+              version: "8.0.x"
 
           - task: DotNetCoreCLI@2
             displayName: "Restore test project"
@@ -76,14 +76,14 @@ stages:
             inputs:
               command: "build"
               projects: "$(unitTests)"
-              arguments: "--configuration $(buildConfiguration) --no-restore"
+              arguments: "--configuration $(buildConfiguration) --framework net8.0 --no-restore"
 
           - task: DotNetCoreCLI@2
             displayName: "Execute unit tests"
             inputs:
               command: "test"
               projects: "$(unitTests)"
-              arguments: "--configuration $(buildConfiguration) --no-build --verbosity normal"
+              arguments: "--configuration $(buildConfiguration) --framework net8.0 --no-build --verbosity normal"
 
   - stage: Publish
     displayName: "Stage 3 - Publish Artifact"
