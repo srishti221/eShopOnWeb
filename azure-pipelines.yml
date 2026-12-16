@@ -34,7 +34,7 @@ stages:
         displayName: "Restore & Build Solution"
         steps:
           - task: UseDotNet@2
-            displayName: "Install .NET SDK"
+            displayName: "Install .NET 10 SDK"
             inputs:
               packageType: "sdk"
               version: "$(dotNetVersion)"
@@ -60,7 +60,7 @@ stages:
         displayName: "Run UnitTests Without Rebuilding"
         steps:
           - task: UseDotNet@2
-            displayName: "Install .NET SDK"
+            displayName: "Install .NET 10 SDK"
             inputs:
               packageType: "sdk"
               version: "$(dotNetVersion)"
@@ -94,7 +94,7 @@ stages:
         displayName: "Publish Web Project & Artifact"
         steps:
           - task: UseDotNet@2
-            displayName: "Install .NET SDK"
+            displayName: "Install .NET 10 SDK"
             inputs:
               packageType: "sdk"
               version: "$(dotNetVersion)"
@@ -135,9 +135,9 @@ stages:
                 - task: AzureWebApp@1
                   displayName: "Deploy Web App to Dev"
                   inputs:
-                    azureSubscription: "sc-dev"
+                    azureSubscription: "$(devServiceConnection)"
                     appType: "webAppLinux"
-                    appName: "eshop-dev"
+                    appName: "$(devWebAppName)"
                     package: "$(Pipeline.Workspace)/dev-drop"
 
   - stage: Deploy_Staging
@@ -161,9 +161,9 @@ stages:
                 - task: AzureWebApp@1
                   displayName: "Deploy Web App to Staging"
                   inputs:
-                    azureSubscription: "sc-staging"
+                    azureSubscription: "$(stagingServiceConnection)"
                     appType: "webAppLinux"
-                    appName: "eshop-staging"
+                    appName: "$(stagingWebAppName)"
                     package: "$(Pipeline.Workspace)/staging-drop"
 
   - stage: Deploy_Production
@@ -187,7 +187,7 @@ stages:
                 - task: AzureWebApp@1
                   displayName: "Deploy Web App to Production"
                   inputs:
-                    azureSubscription: "sc-prod"
+                    azureSubscription: "$(prodServiceConnection)"
                     appType: "webAppLinux"
-                    appName: "eshop-prod"
+                    appName: "$(prodWebAppName)"
                     package: "$(Pipeline.Workspace)/prod-drop"
